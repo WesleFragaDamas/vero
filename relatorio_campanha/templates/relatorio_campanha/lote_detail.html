@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <title>Detalhes do Lote - {{ lote.nome_arquivo_original }}</title>
+    <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; margin: 2em; background-color: #f4f4f9; color: #333; }
+        .container { max-width: 1200px; margin: auto; padding: 2em; background-color: white; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
+        h1, h2 { color: #333; border-bottom: 2px solid #eee; padding-bottom: 10px; }
+        .breadcrumb { margin-bottom: 2em; }
+        .breadcrumb a { text-decoration: none; color: #007bff; }
+        .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 1em; margin-bottom: 2em; }
+        .stat-card { background-color: #f8f9fa; padding: 1.5em; border-radius: 5px; text-align: center; border: 1px solid #e0e0e0;}
+        .stat-card h3 { margin: 0; font-size: 1.2em; color: #555; }
+        .stat-card .value { font-size: 2.5em; font-weight: bold; color: #007bff; }
+        .filters { display: flex; gap: 1em; margin-bottom: 1.5em; background-color: #f8f9fa; padding: 1em; border-radius: 5px; align-items: center; }
+        .filters input, .filters select { padding: 0.8em; border: 1px solid #ccc; border-radius: 4px; }
+        .filters .btn { padding: 0.8em 1.5em; color: white; background-color: #007bff; border: none; border-radius: 4px; cursor: pointer; }
+
+        table { width: 100%; border-collapse: collapse; margin-top: 1.5em; font-size: 0.9em;}
+        th, td { text-align: left; padding: 12px; border-bottom: 1px solid #ddd; vertical-align: middle; }
+        th { background-color: #f8f9fa; }
+
+        /* Estilos para as linhas de resumo de cliente */
+        .cliente-row { cursor: pointer; transition: background-color 0.2s; }
+        .cliente-row:hover { background-color: #e9ecef; }
+
+        /* Cores para as linhas de cliente com base no status geral */
+        .cliente-status-LIDO { background-color: #d4edda; }
+        .cliente-status-ENTREGUE { background-color: #d1ecf1; }
+        .cliente-status-FALHA { background-color: #f8d7da; }
+        .cliente-status-PENDENTE { background-color: #e2e3e5; }
+
+        /* Detalhes expansíveis */
+        .detalhes-row { display: none; }
+        .detalhes-content { padding: 15px; background-color: #f8f9fa; }
+        .detalhes-content table { margin-top: 0; }
+        .detalhes-content th { background-color: #e9ecef; }
+
+        /* Estilos para status individual */
+        .status-LIDO { color: #155724; font-weight: bold; }
+        .status-ENTREGUE { color: #0c5460; font-weight: bold; }
+        .status-FALHA { color: #721c24; font-weight: bold; }
+        .status-PENDENTE { color: #383d41; font-weight: bold; }
+        .no-data { text-align: center; padding: 20px; color: #777; }
+        .exp-arrow { transition: transform 0.2s; display: inline-block; }
+        .expanded .exp-arrow { transform: rotate(90deg); }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="breadcrumb">
+            <a href="{% url 'relatorio_campanha:upload_view' %}">Página de Upload</a> > Detalhes do Lote
+        </div>
+
+        <h1>Relatório do Lote: {{ lote.nome_arquivo_original }}</h1>
+        <h2>Carregado em: {{ lote.data_upload|date:"d/m/Y H:i" }}</h2>
+
+        <div class="stats-grid">
+             <div class="stat-card"><h3>Total de Envios</h3><span class="value">{{ stats.total }}</span></div>
+             <div class="stat-card"><h3>Lidos</h3><span class="value" style="color: #28a745;">{{ stats.lido }}</span></div>
+             <div class="stat-card"><h3>Entregues</h3><span class="value" style="color: #17a2b8;">{{ stats.entregue }}</span></div>
+             <div class="stat-card"><h3>Falhas</h3><span class="value" style="color: #dc3545;">{{ stats.falha }}</span></div>
+             <div class="stat-card"><h3>Pendentes</h3><span class="value" style="color: #6c757d;">{{ stats.pendente }}</span></div>
+        </div>
+
+        <h2>Lista de Clientes</h2>
+
+        <form method="get" action="">
+            <div class="filters">
+                <input type="text" name="search_query" placeholder="Buscar por CNPJ, Nome ou Telefone..." value="{{ request.GET.search_query }}" style="flex-grow: 1;">
+                <select name="status_filter">
+                    <option value="">-- Filtrar por Status Individual --</option>
+                    {% for key, value in status_choices %}
+                        <option value="{{ key }}" {% if request.GET.status_filter == key %}selected{% endif %}>{{ value }}</option>
+                    {% endfor %}
+                </select>
+                <button type="submit" class="btn">Filtrar / Buscar</button>
+
+                <!-- NOVO BOTÃO DE EXPORTAÇÃO -->
+                <a href="{% url 'relatorio_campanha:export_lote_to_excel' lote.id %}?status_filter={{ request.GET.status_filter|default:'' }}&search_query={{ request.GET.search_query|default:'' }}"
+                   class="btn" style="background-color: #28a745; text-decoration: none;">
+                   Exportar para Excel
+                </a>
+            </div>
+        </form>
+
+        <table>
+            <thead>
+                <tr>
+                    <th></th>
+                    <th>Cliente (CNPJ/CPF)</th>
+                    <th>Status Geral</th>
+                    <th>Data Efetiva</th>
+                    <th>Qtd. Telefones</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for cliente in clientes_data %}
+                <tr class="cliente-row cliente-status-{{ cliente.status_geral }}" data-target="detalhes-{{ forloop.counter }}">
+                    <td><span class="exp-arrow">▶</span></td>
+                    <td>{{ cliente.nome_cliente }}<br><small>{{ cliente.envios.0.cnpj_cpf }}</small></td>
+                    <td><b>{{ cliente.status_geral }}</b></td>
+                    <td>{{ cliente.data_efetiva|date:"d/m/y H:i"|default:"--" }}</td>
+                    <td>{{ cliente.envios|length }}</td>
+                </tr>
+                <tr class="detalhes-row" id="detalhes-{{ forloop.counter }}">
+                    <td colspan="5">
+                        <div class="detalhes-content">
+                            <h4>Telefones para {{ cliente.nome_cliente }}:</h4>
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th>Telefone</th>
+                                        <th>Status</th>
+                                        <th>Data Envio</th>
+                                        <th>Data Entrega</th>
+                                        <th>Data Leitura</th>
+                                        <th>Motivo Falha</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {% for envio in cliente.envios %}
+                                    <tr>
+                                        <td>{{ envio.telefone_enviado }}</td>
+                                        <td><span class="status-{{ envio.status }}">{{ envio.get_status_display }}</span></td>
+                                        <td>{{ envio.data_envio|date:"d/m/y H:i"|default:"--" }}</td>
+                                        <td>{{ envio.data_entrega|date:"d/m/y H:i"|default:"--" }}</td>
+                                        <td>{{ envio.data_leitura|date:"d/m/y H:i"|default:"--" }}</td>
+                                        <td>{{ envio.motivo_falha|default:"N/A" }}</td>
+                                    </tr>
+                                    {% endfor %}
+                                </tbody>
+                            </table>
+                        </div>
+                    </td>
+                </tr>
+                {% empty %}
+                <tr>
+                    <td colspan="5" class="no-data">Nenhum cliente encontrado para este lote ou filtro.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            const clienteRows = document.querySelectorAll('.cliente-row');
+
+            clienteRows.forEach(row => {
+                row.addEventListener('click', function() {
+                    const targetId = this.dataset.target;
+                    const detalhesRow = document.getElementById(targetId);
+
+                    if (detalhesRow) {
+                        this.classList.toggle('expanded');
+                        if (detalhesRow.style.display === 'table-row') {
+                            detalhesRow.style.display = 'none';
+                        } else {
+                            detalhesRow.style.display = 'table-row';
+                        }
+                    }
+                });
+            });
+        });
+    </script>
+</body>
+</html>
